@@ -431,6 +431,8 @@ const imageFiles = [
     "castle.png",
     "doukutsu.png",
     "building_europe_kojou.png",
+    "building_chapel.png",
+    "christian_shinpu.png",
     "syounyudou.png",
     "halloween_background_purple.png",
     "bg_hell_jigoku.jpg",
@@ -756,7 +758,10 @@ const AudioManager = {
 
     sfx:{
         decision:"maou_se_system37.mp3",
-        menu:"maou_se_system05.mp3"
+        menu:"maou_se_system05.mp3",
+        normal:"maou_se_battle01.mp3",
+        critical:"maou_se_battle06.mp3",
+        magic:"maou_se_8bit01.mp3"
     },
 
     bgm:new Audio(),
@@ -917,6 +922,10 @@ class Game{
 
         this.menuIndex = 0;
 
+        // 教会のセーブ選択
+        this.churchChoiceActive = false;
+        this.churchChoice = 0;
+
         // 戦闘コマンドカーソル
         this.battleRow = 0;
         this.battleCol = 0;
@@ -949,7 +958,7 @@ class Game{
             ["grass","grass","grass","grass","grass","grass","grass","grass"],
             ["forest","forest","grass","grass","forest","forest","forest","forest"],
             ["grass","grass","grass","grass","grass","grass","forest","forest"],
-            ["grass","grass","grass","grass","grass","grass","forest","castle"]
+            ["church","grass","grass","grass","grass","grass","forest","castle"]
         ];
 
         this.loop();
@@ -968,10 +977,18 @@ class Game{
 
         this.draw();
 
-        debug.textContent =
-            "STATE:"+this.state+
-            "  LV:"+this.hero.level+
-            "  HP:"+this.hero.hp+"/"+this.hero.maxHP;
+        // タイトル画面や勇者データがない場合は非表示
+        if(this.state==="title" || !this.hero){
+
+            debug.textContent="";
+
+        }else{
+
+            debug.textContent =
+                "STATE:"+this.state+
+                "  LV:"+this.hero.level+
+                "  HP:"+this.hero.hp+"/"+this.hero.maxHP;
+        }
     }
 
 
@@ -1010,6 +1027,12 @@ class Game{
 
         if(this.state==="cave"){
             this.drawBackground("syounyudou.png");
+            return;
+        }
+
+        if(this.state==="church"){
+            this.drawBackground("building_chapel.png");
+            this.drawChurchCharacter();
             return;
         }
 
@@ -1127,6 +1150,30 @@ class Game{
         }
     }
 
+    // --------------------------------------------------------
+    // 教会の神父
+    // --------------------------------------------------------
+
+    drawChurchCharacter(){
+
+        const priest=Images["christian_shinpu.png"];
+
+        if(priest && priest.complete && priest.naturalWidth){
+            ctx.drawImage(priest,115,55,90,115);
+        }
+
+        if(this.churchChoiceActive){
+            ctx.fillStyle="rgba(0,0,0,.85)";
+            ctx.fillRect(105,135,110,65);
+            ctx.strokeStyle="#fff";
+            ctx.strokeRect(105,135,110,65);
+            ctx.fillStyle="#fff";
+            ctx.font="13px monospace";
+            ctx.textAlign="left";
+            ctx.fillText((this.churchChoice===0 ? "▶ " : "　")+"YES",125,160);
+            ctx.fillText((this.churchChoice===1 ? "▶ " : "　")+"NO",125,183);
+        }
+    }
 
     // --------------------------------------------------------
     // タイトル
@@ -1145,14 +1192,21 @@ class Game{
 
         ctx.font="16px monospace";
 
+        const hasSave=this.hasSaveData();
+
         const items=[
-            "ゲームスタート",
-            "クレジット"
+            "ゲームスタート"
         ];
+
+        if(hasSave){
+            items.push("続きから");
+        }
+
+        items.push("クレジット");
 
         items.forEach((text,i)=>{
 
-            const y=145+i*35;
+            const y=130+i*32;
 
             if(this.menuIndex===i){
                 ctx.fillText("▶ "+text,160,y);
@@ -1162,10 +1216,11 @@ class Game{
         });
 
         ctx.font="11px monospace";
-        ctx.fillText("A：決定　B：戻る",160,220);
+        ctx.fillText("A：決定　B：戻る",160,235);
 
         ctx.textAlign="left";
     }
+
 
 
     // --------------------------------------------------------
@@ -1202,14 +1257,28 @@ class Game{
                     file="doukutsu.png";
                 }
 
+                // 教会
+                if(tile==="church"){
+                    file="building_chapel.png";
+                }
+
                 const img=Images[file];
 
                 const px=x*40;
                 const py=y*32;
 
                 if(img && img.complete && img.naturalWidth){
-                    ctx.drawImage(img,px,py,40,32);
+
+                    ctx.drawImage(
+                        img,
+                        px,
+                        py,
+                        40,
+                        32
+                    );
+
                 }else{
+
                     ctx.fillStyle="#7aa000";
                     ctx.fillRect(px,py,40,32);
                 }
@@ -1250,6 +1319,83 @@ class Game{
             " EXP "+this.hero.exp,
             5,18
         );
+    }
+
+    // --------------------------------------------------------
+    // セーブデータ管理
+    // --------------------------------------------------------
+
+    hasSaveData(){
+
+        try{
+            return !!localStorage.getItem("HERO_QUEST2_SAVE");
+        }catch(error){
+            console.warn("セーブデータを確認できません:",error);
+            return false;
+        }
+    }
+
+
+    saveGame(){
+
+        const saveData={
+            version:1,
+            hero:{
+                level:this.hero.level,
+                maxHP:this.hero.maxHP,
+                hp:this.hero.hp,
+                attack:this.hero.attack,
+                defense:this.hero.defense,
+                speed:this.hero.speed,
+                magic:this.hero.magic,
+                exp:this.hero.exp,
+                nextExp:this.hero.nextExp,
+                poison:this.hero.poison,
+                stun:this.hero.stun,
+                guard:this.hero.guard
+            },
+            story:this.story,
+            fieldX:this.fieldX,
+            fieldY:this.fieldY
+        };
+
+        try{
+            localStorage.setItem("HERO_QUEST2_SAVE",JSON.stringify(saveData));
+            return true;
+        }catch(error){
+            console.error("セーブに失敗しました:",error);
+            return false;
+        }
+    }
+
+
+    loadGame(){
+
+        try{
+            const raw=localStorage.getItem("HERO_QUEST2_SAVE");
+            if(!raw) return false;
+
+            const data=JSON.parse(raw);
+            if(!data || !data.hero || !data.story) return false;
+
+            this.hero=Object.assign(new Hero(),data.hero);
+            this.story=Object.assign({
+                caveZombieClear:false,
+                mageClear:false,
+                barrierOpen:false,
+                gameClear:false
+            },data.story);
+
+            this.fieldX=clamp(Number(data.fieldX)||0,0,7);
+            this.fieldY=clamp(Number(data.fieldY)||0,0,7);
+            this.enemies=[];
+            this.startField(false);
+            return true;
+
+        }catch(error){
+            console.error("セーブデータの読み込みに失敗しました:",error);
+            return false;
+        }
     }
 
 
@@ -1399,6 +1545,12 @@ class Game{
             return;
         }
 
+        // 教会
+        if(tile==="church"){
+            this.enterChurch();
+            return;
+        }
+
         // エンカウント
         if(tile==="grass"){
 
@@ -1497,6 +1649,38 @@ class Game{
         );
     }
 
+    // --------------------------------------------------------
+    // 教会・セーブ
+    // --------------------------------------------------------
+
+    enterChurch(){
+
+        this.state="church";
+        this.churchChoice=0;
+        this.churchChoiceActive=true;
+        this.showMessage("神父「ここまでの冒険を記録しますか？」");
+    }
+
+
+    chooseChurch(){
+
+        const save=this.churchChoice===0;
+        this.churchChoiceActive=false;
+
+        if(save){
+            if(this.saveGame()){
+                this.showMessage("神父「冒険の記録を保存しました。」",()=>{
+                    this.startField(false);
+                });
+            }else{
+                this.showMessage("セーブに失敗しました。ブラウザーの設定や空き容量を確認してください。",()=>{
+                    this.startField(false);
+                });
+            }
+        }else{
+            this.startField(false);
+        }
+    }
 
     // --------------------------------------------------------
     // 魔王城
@@ -1913,6 +2097,11 @@ class Game{
 
     decide(){
 
+        if(this.state==="church" && this.churchChoiceActive){
+            this.chooseChurch();
+            return;
+        }
+
         // ----------------------------------------------------
         // メッセージ表示中
         // ----------------------------------------------------
@@ -1963,14 +2152,15 @@ class Game{
 
         if(this.state==="title"){
 
+            const hasSave=this.hasSaveData();
+
             if(this.menuIndex===0){
-
-                // ゲームスタート
                 this.startGame();
-
-            }else if(this.menuIndex===1){
-
-                // クレジット
+            }else if(hasSave && this.menuIndex===1){
+                if(!this.loadGame()){
+                    this.showMessage("セーブデータを読み込めませんでした。");
+                }
+            }else{
                 this.showCredit();
             }
 
@@ -2112,12 +2302,16 @@ class Game{
             target.name+"に";
 
         // 10％の確率でクリティカル
-        if(Math.random()<0.1){
+        const critical=Math.random()<0.1;
 
+        if(critical){
             damage+=10;
-
             text+="クリティカル！\n";
         }
+
+        AudioManager.playSfx(
+            critical ? AudioManager.sfx.critical : AudioManager.sfx.normal
+        );
 
         target.hp=Math.max(
             0,
@@ -2173,6 +2367,8 @@ class Game{
 
             results.push(text);
         });
+
+        AudioManager.playSfx(AudioManager.sfx.magic);
 
         this.showMessage(
             "勇者は魔法を唱えた！\n"+
@@ -2627,6 +2823,14 @@ class Game{
             this.hero.hp-damage
         );
 
+        // 行動ごとに効果音を1回だけ再生する
+        if(action==="攻撃" || action==="毒"){
+            AudioManager.playSfx(AudioManager.sfx.normal);
+        }else if(action==="強攻撃"){
+            AudioManager.playSfx(AudioManager.sfx.critical);
+        }else if(action==="ブレス" || action==="ファイア"){
+            AudioManager.playSfx(AudioManager.sfx.magic);
+        }
 
         this.showMessage(
             text,
@@ -3234,6 +3438,13 @@ closeUtilityWindow(){
 
     input(direction){
 
+        if(this.state==="church" && this.churchChoiceActive){
+            if(direction==="up" || direction==="down"){
+                this.churchChoice=1-this.churchChoice;
+            }
+            return;
+        }
+
         // メッセージ中は上下で文章を進めない
         if(this.messageActive){
 
@@ -3256,8 +3467,10 @@ closeUtilityWindow(){
                 this.menuIndex++;
             }
 
+            const maxIndex=this.hasSaveData() ? 2 : 1;
+
             this.menuIndex=
-                clamp(this.menuIndex,0,1);
+                clamp(this.menuIndex,0,maxIndex);
 
             return;
         }
